@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf7f1">
+  <title>오늘의 밥집 — 지금 여기, 한 곳만 뽑기</title>
+  <meta name="description" content="지금 있는 곳 근처에서 상황(일반·데이트·회식)과 주차·전화 예약 조건에 맞는 밥집 한 곳을 뽑아 주는 무료 웹앱.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23df5a28'/%3E%3Cpath d='M12 32h40a2 2 0 0 1 2 2c0 9-8 16-18 16h-8c-10 0-18-7-18-16a2 2 0 0 1 2-2z' fill='%23fff'/%3E%3Cpath d='M24 24c0-4 4-4 4-8M32 24c0-4 4-4 4-8M40 24c0-4 4-4 4-8' stroke='%23fff' stroke-width='3' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="site-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 11.6h17.2a.9.9 0 0 1 .9 1c-.4 4.2-3.9 7-8.4 7h-2.2c-4.5 0-8-2.8-8.4-7a.9.9 0 0 1 .9-1Z"/><path d="M8.4 8.6c0-1.6 1.4-1.8 1.4-3.5M12.3 8.6c0-1.6 1.4-1.8 1.4-3.5M16.2 8.6c0-1.6 1.4-1.8 1.4-3.5"/></svg>
+        </span>
+        <div class="brand-text">
+          <h1 class="brand-name">오늘의 밥집</h1>
+          <p class="brand-tagline">지금 여기, 한 곳만 딱</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="demoBadge" class="badge badge-demo" hidden>체험 모드</span>
+        <button id="themeToggle" class="icon-btn" type="button" aria-label="다크 모드로 바꾸기">
+          <svg class="ico icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.2 8.2 0 1 0 10.5 10.5Z"/></svg>
+          <svg class="ico icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="demoNotice" class="notice notice-demo" hidden>
+      <p><strong>체험 모드</strong> · 지금은 실제 장소 검색 대신 <strong>체험용 샘플</strong>로 미리 보는 중이에요. 실제 가게·위치·영업·주차 정보가 아니에요.</p>
+      <div class="notice-actions">
+        <span class="notice-hint">config.js에 카카오 JS 키를 넣으면 실시간 검색으로 바뀌어요.</span>
+        <button type="button" class="link-btn" id="resetDemoBtn">체험 데이터 초기화</button>
+      </div>
+    </div>
+
+    <main>
+      <!-- 뽑기 조건 -->
+      <section class="card panel" aria-labelledby="condTitle">
+        <div class="panel-head">
+          <h2 id="condTitle" class="panel-title">뽑기 조건</h2>
+          <button id="resetFilters" class="text-btn" type="button">조건 초기화</button>
+        </div>
+
+        <fieldset class="field">
+          <legend class="field-label">반경</legend>
+          <div class="segmented" id="radiusGroup" role="radiogroup" aria-label="검색 반경">
+            <button type="button" class="seg-btn" data-radius="300" role="radio" aria-checked="false">300m</button>
+            <button type="button" class="seg-btn" data-radius="500" role="radio" aria-checked="true">500m</button>
+            <button type="button" class="seg-btn" data-radius="1000" role="radio" aria-checked="false">1km</button>
+            <button type="button" class="seg-btn" data-radius="2000" role="radio" aria-checked="false">2km</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend class="field-label">상황 <span class="field-hint">여러 개 선택 가능</span></legend>
+          <div class="chip-row" id="situationGroup" role="group" aria-label="상황 (복수 선택)">
+            <button type="button" class="chip" data-situation="all" aria-pressed="true">전체</button>
+            <button type="button" class="chip" data-situation="일반맛집" aria-pressed="false">일반맛집</button>
+            <button type="button" class="chip" data-situation="데이트" aria-pressed="false">데이트</button>
+            <button type="button" class="chip" data-situation="회식" aria-pressed="false">회식</button>
+          </div>
+          <div class="chip-row chip-row-gap" role="group" aria-label="추가 조건">
+            <button type="button" class="chip chip-toggle" id="onlyParking" aria-pressed="false" aria-label="주차 가까운 곳 (반경 300m 내 주차장)" title="뽑힌 식당 반경 300m 안에 주차장이 있는 곳만">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M10 16.6V7.8h2.7a2.7 2.7 0 0 1 0 5.4H10"/></svg>
+              <span>주차 가까운 곳</span>
+            </button>
+            <button type="button" class="chip chip-toggle" id="onlyPhone" aria-pressed="false" aria-label="전화 예약 가능 (번호 있음)" title="전화번호가 등록된 곳만">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.8h2.6c.5 0 .9.3 1 .8l.7 2.7c.1.4 0 .8-.4 1l-1.6 1.1a11 11 0 0 0 5.7 5.7l1.1-1.6c.2-.4.6-.5 1-.4l2.7.7c.5.1.8.5.8 1v2.6c0 .7-.5 1.2-1.2 1.2C11.7 19 5 12.3 4.4 5 4.4 4.3 4.9 3.8 5.6 3.8Z"/></svg>
+              <span>전화 예약 가능</span>
+            </button>
+          </div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend class="field-label">음식 장르</legend>
+          <div class="chip-row" id="cuisineGroup" role="group" aria-label="음식 장르">
+            <button type="button" class="chip" data-cuisine="아무거나" aria-pressed="true">아무거나</button>
+            <button type="button" class="chip" data-cuisine="한식" aria-pressed="false">한식</button>
+            <button type="button" class="chip" data-cuisine="일식" aria-pressed="false">일식</button>
+            <button type="button" class="chip" data-cuisine="중식" aria-pressed="false">중식</button>
+            <button type="button" class="chip" data-cuisine="양식" aria-pressed="false">양식</button>
+            <button type="button" class="chip" data-cuisine="카페·디저트" aria-pressed="false">카페·디저트</button>
+            <button type="button" class="chip" data-cuisine="술집" aria-pressed="false">술집</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend class="field-label">이건 빼고 뽑기 <span class="field-hint">복수 선택 가능</span></legend>
+          <div class="chip-row" id="excludeGroup" role="group" aria-label="이건 빼고 뽑기 (복수 선택)">
+            <button type="button" class="chip chip-exclude" data-exclude="술집" aria-pressed="false">술집 빼기</button>
+            <button type="button" class="chip chip-exclude" data-exclude="카페·디저트" aria-pressed="false">카페·디저트 빼기</button>
+            <button type="button" class="chip chip-exclude" data-exclude="분식·패스트푸드" aria-pressed="false">분식·패스트푸드 빼기</button>
+            <button type="button" class="chip chip-exclude" data-exclude="중식" aria-pressed="false">중식 빼기</button>
+          </div>
+        </fieldset>
+      </section>
+
+      <!-- 뽑기 버튼 -->
+      <section class="roll-area" aria-label="뽑기">
+        <button id="rollBtn" class="roll-btn" type="button">
+          <span id="rollBtnIcon" class="roll-btn-icon" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><circle cx="8.6" cy="8.6" r="1.2" class="fill"/><circle cx="15.4" cy="15.4" r="1.2" class="fill"/><circle cx="12" cy="12" r="1.2" class="fill"/></svg>
+          </span>
+          <span id="rollBtnLabel">한 곳 뽑아줘!</span>
+        </button>
+        <div class="status-row">
+          <p id="locationStatus" class="status-text">위치 확인 전 · 뽑기를 누르면 현재 위치를 여쭤봐요</p>
+          <p id="rollCount" class="status-count">오늘 아직 안 뽑았어요</p>
+        </div>
+        <div class="points-box" id="pointsBox" aria-label="체험 포인트">
+          <div class="points-main">
+            <span class="points-label">내 포인트</span>
+            <strong class="points-value" id="pointsValue">0P</strong>
+          </div>
+          <button type="button" class="points-use-btn" id="pointsRollBtn" disabled>20P로 1회 더 뽑기</button>
+          <p class="points-note"><span class="points-note-strong">포인트는 이 기기 기준 체험·MVP용이며 현금화 불가</span> · 전화·지도 확인 +5P · 공유 +10P · 기록 저장 +15P</p>
+        </div>
+        <div id="demoDistrictRow" class="district-row" hidden>
+          <span class="district-label">체험 상권</span>
+          <div class="chip-row chip-row-tight" id="districtGroup" role="group" aria-label="체험 상권 선택">
+            <button type="button" class="chip chip-sm" data-district="auto" aria-pressed="true">자동(내 위치)</button>
+            <button type="button" class="chip chip-sm" data-district="seongsu" aria-pressed="false">성수</button>
+            <button type="button" class="chip chip-sm" data-district="euljiro" aria-pressed="false">을지로</button>
+            <button type="button" class="chip chip-sm" data-district="gangnam" aria-pressed="false">강남</button>
+            <button type="button" class="chip chip-sm" data-district="yeonnam" aria-pressed="false">연남</button>
+            <button type="button" class="chip chip-sm" data-district="gwanghwamun" aria-pressed="false">광화문</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 결과 -->
+      <section id="resultArea" class="result-area" aria-live="polite">
+        <div id="emptyState" class="card empty-state">
+          <svg class="empty-art" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 30h44a2 2 0 0 1 2 2.2C55 43.5 46.5 51 36 51h-8C17.5 51 9 43.5 8 32.2A2 2 0 0 1 10 30Z"/>
+            <path d="M22.5 24c0-4 3.4-4.4 3.4-8.5M32 24c0-4 3.4-4.4 3.4-8.5M41.5 24c0-4 3.4-4.4 3.4-8.5"/>
+            <path d="M24 58h16"/>
+          </svg>
+          <p class="empty-title">아직 뽑기 전이에요</p>
+          <p class="empty-desc">조건을 고르고 <strong>한 곳 뽑아줘!</strong>를 누르면<br>지금 계신 곳 근처에서 한 곳을 딱 골라 드려요.</p>
+        </div>
+
+        <div id="loadingState" class="card loading-state" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="loadingText">주변에서 조건에 맞는 곳을 찾고 있어요…</span>
+        </div>
+
+        <div id="errorState" class="card error-state" hidden>
+          <strong id="errorTitle" class="error-title">문제가 생겼어요</strong>
+          <p id="errorDesc" class="error-desc"></p>
+          <div id="errorAction" class="error-action"></div>
+        </div>
+
+        <article id="resultCard" class="card result-card" hidden></article>
+
+        <details id="recentBox" class="card recent-box" hidden open>
+          <summary class="recent-summary">
+            <span class="recent-title">방금 뽑은 곳</span>
+            <span class="recent-sub">(최대 5곳 · 이 창 닫으면 삭제)</span>
+            <span class="recent-count" id="recentCount"></span>
+          </summary>
+          <ul id="recentList" class="recent-list"></ul>
+        </details>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>장소 정보는 카카오맵에서 실시간으로 불러오며 영구 저장하지 않아요.<br>방금 뽑은 곳 최대 5곳만 이 창(sessionStorage)에 임시 보관되고 창을 닫으면 지워져요.<br>평점·메모·포인트는 내 기기에만 저장돼요.</p>
+    </footer>
+  </div>
+
+  <!-- 4번째 뽑기 안내 모달 -->
+  <dialog id="subscribeDialog" class="modal" aria-labelledby="modalTitle" aria-describedby="modalDesc">
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="modalClose" aria-label="닫기">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <p class="modal-eyebrow">오늘의 밥집</p>
+      <h2 class="modal-title" id="modalTitle">오늘 3곳을 뽑아 보셨네요!</h2>
+      <p class="modal-desc" id="modalDesc">채널 구독·팔로우 하시면 계속 신상 맛집 기능 만들어 갈게요.</p>
+      <p class="modal-note" id="modalNote" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="modalPrimary">구독·팔로우하고 계속하기</button>
+        <button type="button" class="btn btn-points" id="modalPoints" disabled>20P로 1회 더 뽑기</button>
+        <button type="button" class="btn btn-secondary" id="modalSecondary">이번만 그냥 계속 뽑기</button>
+      </div>
+      <p class="modal-points-note" id="modalPointsNote">보유 0P · 포인트는 이 기기 기준 체험·MVP용이며 현금화 불가</p>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
