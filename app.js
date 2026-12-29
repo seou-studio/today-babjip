@@ -6,7 +6,8 @@
      매번 실시간으로 호출하고, 응답은 화면에 보여 주는 용도로만 씁니다.
      (응답 저장·캐싱 없음 — localStorage에도 남기지 않습니다)
    · localStorage 에는 ① 사용자가 직접 입력한 평점·태그·메모(가게 ID + 입력값)
-     ② 오늘 뽑기 횟수 ③ 화면 테마 ④ 체험용 포인트(babjip.points.v1)·예약 버튼을 누른 가게 ID만 저장합니다.
+     ② 오늘 뽑기 횟수 ③ 화면 테마 ④ 체험용 포인트(babjip.points.v1)·예약 버튼을 누른 가게 ID
+     ⑤ '오늘 닫혀 있어요'로 오늘 제외한 가게 ID + 날짜(babjip.closedToday.v1, 날짜가 바뀌면 자동 초기화)만 저장합니다.
    · sessionStorage 에는 "방금 뽑은 곳" 최대 5건(babjip.recent.v1)을 이 창에서만 임시 보관하고,
      창을 닫으면 자동으로 사라집니다. (영구 저장 아님)
    · 카카오 JS 키가 비어 있으면 "체험 모드"로 내장 체험용 샘플 데이터를 사용합니다.
@@ -33,7 +34,8 @@
     theme: 'babjip.theme.v1',
     rolls: 'babjip.rolls.v1',
     reviews: 'babjip.reviews.v1',
-    points: 'babjip.points.v1'
+    points: 'babjip.points.v1',
+    closedToday: 'babjip.closedToday.v1'
   };
   const SS_KEYS = {
     grace: 'babjip.grace.v1',
@@ -45,6 +47,7 @@
   const POINT_ROLL_COST = 20; // 20P = 추가 뽑기 1회
   const RECENT_MAX = 5; // sessionStorage에만 보관하는 "방금 뽑은 곳" 최대 개수
   const CONTACTED_MAX = 200; // 예약·확인 버튼을 누른 가게 ID 기억 상한
+  const CLOSED_MAX = 200; // 오늘 닫힌 곳으로 제외한 가게 ID 상한
 
   const EXCLUDE_RULES = {
     '술집': {
@@ -95,7 +98,9 @@
     share:
       '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5.5" r="2.4"/><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="18.5" r="2.4"/><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1"/></svg>',
     arrow:
-      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>'
+      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>',
+    clock:
+      '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.1 1.9"/></svg>'
   };
 
   // ------------------------------------------------------------------------
@@ -455,6 +460,75 @@
         ? '보유 ' + bal + 'P · 포인트는 이 기기 기준 체험·MVP용이며 현금화 불가'
         : '보유 ' + bal + 'P · 포인트는 이 기기 기준 체험·MVP용이며 현금화 불가 · 전화·지도 확인 +5P / 공유 +10P / 기록 저장 +15P로 20P를 모아 보세요';
     }
+  }
+
+  // ------------------------------------------------------------------------
+  // 오늘 닫힌 곳 제외 (localStorage babjip.closedToday.v1 · 가게 ID + 날짜만 저장)
+  //   구조: { date: "YYYY-MM-DD", ids: ["<가게ID>", ...] }
+  //   날짜가 바뀌면 자동으로 초기화됩니다. (카카오 API 응답 원문은 저장하지 않음)
+  // ------------------------------------------------------------------------
+  function getClosedToday() {
+    const today = todayKey();
+    try {
+      const raw = JSON.parse(localStorage.getItem(LS_KEYS.closedToday) || 'null');
+      if (raw && raw.date === today && Array.isArray(raw.ids)) {
+        const ids = [];
+        raw.ids.forEach((id) => {
+          const s = String(id);
+          if (s && ids.indexOf(s) === -1 && ids.length < CLOSED_MAX) ids.push(s);
+        });
+        return { date: today, ids: ids };
+      }
+      if (raw) localStorage.removeItem(LS_KEYS.closedToday); // 날짜가 바뀌었거나 형식이 다르면 자동 초기화
+    } catch (e) {
+      /* 무시 */
+    }
+    return { date: today, ids: [] };
+  }
+
+  function saveClosedToday(ids) {
+    const uniq = [];
+    (ids || []).forEach((id) => {
+      const s = String(id);
+      if (s && uniq.indexOf(s) === -1 && uniq.length < CLOSED_MAX) uniq.push(s);
+    });
+    return safeSet(
+      localStorage,
+      LS_KEYS.closedToday,
+      JSON.stringify({ date: todayKey(), ids: uniq })
+    );
+  }
+
+  function addClosedToday(placeId) {
+    const cur = getClosedToday();
+    cur.ids.push(String(placeId));
+    saveClosedToday(cur.ids);
+    return getClosedToday().ids.length;
+  }
+
+  function clearClosedToday() {
+    try {
+      localStorage.removeItem(LS_KEYS.closedToday);
+    } catch (e) {
+      /* 무시 */
+    }
+  }
+
+  function renderClosedToday() {
+    if (!el.closedTodayRow || !el.closedTodayReset) return;
+    const n = getClosedToday().ids.length;
+    el.closedTodayRow.hidden = n === 0;
+    el.closedTodayReset.textContent = '오늘 닫힌 곳 ' + n + '곳 제외됨 · 복구';
+    el.closedTodayReset.setAttribute(
+      'aria-label',
+      '오늘 닫힌 곳 ' + n + '곳 제외됨. 눌러서 모두 복구하기'
+    );
+  }
+
+  function resetClosedToday(notify) {
+    clearClosedToday();
+    renderClosedToday();
+    if (notify) toast('오늘 닫힌 곳을 모두 복구했어요');
   }
 
   // ------------------------------------------------------------------------
@@ -1058,6 +1132,7 @@
     const sitList = opts.situations.size ? Array.from(opts.situations) : [];
     const all = getDemoPlaces();
     const inRadius = all.filter((p) => haversine(center.lat, center.lng, p.lat, p.lng) <= opts.radius);
+    const closedIds = getClosedToday().ids; // 오늘 '닫혀 있어요'로 제외한 가게 ID
     const lots = getDemoParkings().map((pk) => ({
       name: pk.name,
       lat: pk.lat,
@@ -1068,6 +1143,7 @@
     let list = inRadius.map((p) => Object.assign({}, p));
 
     list = list.filter((p) => {
+      if (closedIds.indexOf(String(p.id)) !== -1) return false;
       if (!matchesCuisine(p, opts.cuisine)) return false;
       if (isPlaceExcluded(p, opts.excludes)) return false;
       if (opts.onlyPhone && !p.phone) return false;
@@ -1364,6 +1440,10 @@
     let list = Array.from(byId.values());
     list = list.filter((p) => p.distanceM <= radius * 1.03);
 
+    // 오늘 '닫혀 있어요'로 제외한 가게 ID는 모든 뽑기에서 제외
+    const closedIds = getClosedToday().ids;
+    if (closedIds.length) list = list.filter((p) => closedIds.indexOf(String(p.id)) === -1);
+
     // 상황 필터
     if (sitList.length) {
       list = list
@@ -1581,9 +1661,16 @@
       addErrorButton('다시 시도', 'retry', true);
     } else if (f.reason === 'no-candidates') {
       el.errorTitle.textContent = '조건에 맞는 곳이 없어요';
-      let msg = '반경 ' + formatRadius(state.radius) + ' 안에서 조건에 맞는 곳을 찾지 못했어요. ';
+      const closedN = getClosedToday().ids.length;
+      let msg =
+        '반경 ' +
+        formatRadius(state.radius) +
+        ' 안에서 ' +
+        (closedN ? '오늘 닫힌 곳 ' + closedN + '곳을 빼고 ' : '') +
+        '조건에 맞는 곳을 찾지 못했어요. ';
       if (state.onlyParking) msg += "'주차 가까운 곳' 조건을 끄거나 ";
       if (state.excludes.size) msg += "'이건 빼고' 제외 조건을 끄거나 ";
+      if (closedN) msg += "'오늘 닫힌 곳'을 복구하거나 ";
       msg += '반경을 넓히거나 상황·장르를 바꿔서 다시 뽑아 보세요.';
       if (isDemoActive()) msg += ' (체험용 샘플 기준)';
       el.errorDesc.textContent = msg;
@@ -1591,6 +1678,7 @@
         addErrorButton('반경 ' + formatRadius(nextRadius(state.radius)) + '로 넓혀 다시 뽑기', 'widen', true);
       }
       addErrorButton('조건 초기화하고 다시 뽑기', 'reset-and-roll', false);
+      if (closedN) addErrorButton('오늘 닫힌 곳 복구하고 다시 뽑기', 'restore-closed', false);
     } else if (f.reason === 'sdk-error') {
       el.errorTitle.textContent = '카카오 지도 SDK를 불러오지 못했어요';
       el.errorDesc.textContent =
@@ -1810,11 +1898,13 @@
       parkingInner +
       '</div>' +
       '<div class="action-row">' +
-      '<a class="act act-primary act-wide" id="mapBtn" data-contact="map" href="' + esc(mapUrl) + '" target="_blank" rel="noopener">' + ICON.map + '<span>카카오맵 · 리뷰 보기</span></a>' +
+      '<a class="act act-primary act-wide" id="mapBtn" data-contact="map" href="' + esc(mapUrl) + '" target="_blank" rel="noopener">' + ICON.map + '<span>영업시간·리뷰 보기 (카카오맵)</span></a>' +
+      '<p class="hours-note">카카오 API는 영업시간을 주지 않아 방문 전 확인해 주세요</p>' +
       phoneAction +
       '<a class="act" href="' + esc(routeUrl) + '" target="_blank" rel="noopener">' + ICON.route + '<span>길찾기</span></a>' +
       '<button class="act act-wide act-share" type="button" id="shareBtn">' + ICON.share + '<span>1초 공유</span></button>' +
       '<button class="act act-wide act-reroll" type="button" id="rerollBtn">' + ICON.dice + '<span>다른 곳 뽑기</span></button>' +
+      '<button class="act act-wide act-closed" type="button" id="closedBtn">' + ICON.clock + '<span>지금 닫혀 있어요 · 오늘 제외</span></button>' +
       '</div>' +
       reviewSectionHtml();
 
@@ -1830,6 +1920,9 @@
   function bindResultCardEvents(place) {
     const reroll = el.resultCard.querySelector('#rerollBtn');
     if (reroll) reroll.addEventListener('click', () => handleRollClick(true));
+
+    const closedBtn = el.resultCard.querySelector('#closedBtn');
+    if (closedBtn) closedBtn.addEventListener('click', () => handleClosedClick(place));
 
     const shareBtn = el.resultCard.querySelector('#shareBtn');
     if (shareBtn) shareBtn.addEventListener('click', () => handleShare(place));
@@ -1966,6 +2059,16 @@
     performRoll(!!excludeLast, false);
   }
 
+  // '지금 닫혀 있어요 · 오늘 제외' — 가게 ID+오늘 날짜만 저장하고,
+  // 뽑기 횟수 차감 없이 바로 다른 곳 1곳으로 교체합니다.
+  function handleClosedClick(place) {
+    if (state.rolling || !place) return;
+    addClosedToday(place.id);
+    renderClosedToday();
+    toast('오늘 목록에서 뺐어요 · 내일 자동 복구');
+    performRoll(false, false, true);
+  }
+
   // 20P를 내고 1회 더 뽑기 (무료 횟수·모달을 거치지 않고 바로 진행, 성공했을 때만 차감)
   function handlePaidRoll(excludeLast) {
     if (state.rolling) return;
@@ -1977,14 +2080,18 @@
     performRoll(!!excludeLast, true);
   }
 
-  async function performRoll(excludeLast, paid) {
+  // swap=true: '닫혀 있어요'로 인한 자동 교체 — 뽑기 횟수 차감·포인트 차감·구독 모달 없이 진행
+  async function performRoll(excludeLast, paid, swap) {
     if (state.rolling) return;
+    const isSwap = !!swap;
 
     const demo = isDemoActive();
     const needGeoFirst = !state.geo && (state.demoDistrict === 'auto' || !demo);
-    const loadingMessage = needGeoFirst
-      ? '현재 위치를 확인하고 있어요…'
-      : '주변에서 조건에 맞는 곳을 찾고 있어요…';
+    const loadingMessage = isSwap
+      ? '오늘 닫힌 곳을 빼고 다른 곳을 찾고 있어요…'
+      : needGeoFirst
+        ? '현재 위치를 확인하고 있어요…'
+        : '주변에서 조건에 맞는 곳을 찾고 있어요…';
     setBusy(true, loadingMessage);
 
     try {
@@ -2001,13 +2108,14 @@
             return;
           }
         }
-        incrementRollsToday();
+        if (!isSwap) incrementRollsToday();
         state.lastPickId = result.place.id;
         renderResult(result);
         showState('result');
         addRecentPick(result);
         renderRecent();
         renderRollCount();
+        renderClosedToday();
         updateLocationStatus();
         if (paid) toast('20P로 1회 더 뽑았어요 · 남은 ' + getPointsState().balance + 'P');
         try {
@@ -2018,6 +2126,7 @@
       } else {
         renderFailure(result);
         showState('error');
+        renderClosedToday();
         updateLocationStatus();
       }
     } catch (err) {
@@ -2090,6 +2199,11 @@
     // 조건 초기화
     el.resetFilters.addEventListener('click', () => resetFilters(true));
 
+    // 오늘 닫힌 곳 제외 복구
+    if (el.closedTodayReset) {
+      el.closedTodayReset.addEventListener('click', () => resetClosedToday(true));
+    }
+
     // 체험 상권
     el.districtGroup.addEventListener('click', (ev) => {
       const btn = ev.target.closest('.chip');
@@ -2113,11 +2227,12 @@
 
     // 체험 데이터 초기화
     el.resetDemoBtn.addEventListener('click', () => {
-      if (!window.confirm('체험 데이터(리뷰·오늘 뽑기 횟수·포인트·방금 뽑은 곳)를 모두 지울까요?')) return;
+      if (!window.confirm('체험 데이터(리뷰·오늘 뽑기 횟수·포인트·방금 뽑은 곳·오늘 닫힌 곳 제외)를 모두 지울까요?')) return;
       try {
         localStorage.removeItem(LS_KEYS.reviews);
         localStorage.removeItem(LS_KEYS.rolls);
         localStorage.removeItem(LS_KEYS.points);
+        localStorage.removeItem(LS_KEYS.closedToday);
         sessionStorage.removeItem(SS_KEYS.grace);
         sessionStorage.removeItem(SS_KEYS.recent);
       } catch (e) {
@@ -2129,6 +2244,7 @@
       renderRollCount();
       renderPoints();
       renderRecent();
+      renderClosedToday();
       showState('empty');
       toast('체험 데이터를 모두 지웠어요');
     });
@@ -2146,6 +2262,9 @@
         performRoll(false);
       } else if (action === 'reset-and-roll') {
         resetFilters(false);
+        performRoll(false);
+      } else if (action === 'restore-closed') {
+        resetClosedToday(false);
         performRoll(false);
       } else if (action === 'use-demo') {
         state.forceDemo = true;
@@ -2213,6 +2332,8 @@
       cuisineGroup: $('cuisineGroup'),
       excludeGroup: $('excludeGroup'),
       resetFilters: $('resetFilters'),
+      closedTodayRow: $('closedTodayRow'),
+      closedTodayReset: $('closedTodayReset'),
       rollBtn: $('rollBtn'),
       rollBtnIcon: $('rollBtnIcon'),
       rollBtnLabel: $('rollBtnLabel'),
@@ -2253,6 +2374,7 @@
     renderRollCount();
     renderPoints();
     renderRecent();
+    renderClosedToday();
     showState('empty');
   }
 

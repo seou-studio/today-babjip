@@ -47,6 +47,9 @@
           <h2 id="condTitle" class="panel-title">뽑기 조건</h2>
           <button id="resetFilters" class="text-btn" type="button">조건 초기화</button>
         </div>
+        <div class="closed-today-row" id="closedTodayRow" hidden>
+          <button type="button" class="closed-today-link" id="closedTodayReset">오늘 닫힌 곳 0곳 제외됨 · 복구</button>
+        </div>
 
         <fieldset class="field">
           <legend class="field-label">반경</legend>
@@ -172,7 +175,7 @@
     </main>
 
     <footer class="site-footer">
-      <p>장소 정보는 카카오맵에서 실시간으로 불러오며 영구 저장하지 않아요.<br>방금 뽑은 곳 최대 5곳만 이 창(sessionStorage)에 임시 보관되고 창을 닫으면 지워져요.<br>평점·메모·포인트는 내 기기에만 저장돼요.</p>
+      <p>장소 정보는 카카오맵에서 실시간으로 불러오며 영구 저장하지 않아요.<br>방금 뽑은 곳 최대 5곳만 이 창(sessionStorage)에 임시 보관되고 창을 닫으면 지워져요.<br>평점·메모·포인트·오늘 닫힌 곳 제외(가게 ID·날짜)는 내 기기에만 저장돼요.</p>
     </footer>
   </div>
 
