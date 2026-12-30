@@ -11,6 +11,11 @@
    · sessionStorage 에는 "방금 뽑은 곳" 최대 5건(babjip.recent.v1)을 이 창에서만 임시 보관하고,
      창을 닫으면 자동으로 사라집니다. (영구 저장 아님)
    · 카카오 JS 키가 비어 있으면 "체험 모드"로 내장 체험용 샘플 데이터를 사용합니다.
+   · PWA: 서비스워커(sw.js)는 정적 껍데기 파일만 캐시하고, 카카오 등 외부 요청은
+     가로채지도 캐시하지도 않습니다. '홈 화면에 추가' 버튼은 Android 설치 프롬프트
+     (beforeinstallprompt) / iOS Safari 안내 토스트로 연결됩니다.
+   · 구독 안내 모달은 2026-12-30 서유님 결정으로 제거했습니다. 뽑기 횟수 제한·
+     구독 유도 없이 누구나 무료로 계속 뽑을 수 있습니다.
    ========================================================================== */
 (function () {
   'use strict';
@@ -19,7 +24,7 @@
   // 설정
   // ------------------------------------------------------------------------
   const CONFIG = Object.assign(
-    { KAKAO_JS_KEY: '', SUBSCRIBE_URL: '', FREE_ROLLS_BEFORE_PROMPT: 3 },
+    { KAKAO_JS_KEY: '', SUBSCRIBE_URL: '', FREE_ROLLS_BEFORE_PROMPT: 0 },
     window.APP_CONFIG || {}
   );
 
@@ -38,7 +43,7 @@
     closedToday: 'babjip.closedToday.v1'
   };
   const SS_KEYS = {
-    grace: 'babjip.grace.v1',
+    grace: 'babjip.grace.v1', // 예전 구독 모달의 '이번만 계속' 표시 — 모달 제거 후에는 정리용으로만 씀
     recent: 'babjip.recent.v1'
   };
 
@@ -193,9 +198,11 @@
     lastPickId: null,
     rolling: false,
     forceDemo: false, // 키가 있어도 SDK 오류 시 체험 모드로 전환
-    lastResult: null,
-    pendingExcludeLast: false
+    lastResult: null
   };
+
+  // PWA('홈 화면에 추가') 상태
+  const PWA = { deferredPrompt: null, installed: false };
 
   const reviewDraft = { placeId: null, stars: 0, tags: new Set(), reserved: false };
 
@@ -451,15 +458,6 @@
       'aria-label',
       '20P로 1회 더 뽑기 (보유 ' + bal + 'P' + (can ? '' : ', 포인트 부족') + ')'
     );
-    if (el.modalPoints) {
-      el.modalPoints.disabled = !can;
-      el.modalPoints.textContent = '20P로 1회 더 뽑기 (보유 ' + bal + 'P)';
-    }
-    if (el.modalPointsNote) {
-      el.modalPointsNote.textContent = can
-        ? '보유 ' + bal + 'P · 포인트는 이 기기 기준 체험·MVP용이며 현금화 불가'
-        : '보유 ' + bal + 'P · 포인트는 이 기기 기준 체험·MVP용이며 현금화 불가 · 전화·지도 확인 +5P / 공유 +10P / 기록 저장 +15P로 20P를 모아 보세요';
-    }
   }
 
   // ------------------------------------------------------------------------
@@ -844,12 +842,12 @@
   // 토스트
   // ------------------------------------------------------------------------
   let toastTimer = null;
-  function toast(message) {
+  function toast(message, duration) {
     if (!el.toast) return;
     el.toast.textContent = message;
     el.toast.classList.add('is-show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.toast.classList.remove('is-show'), 2400);
+    toastTimer = setTimeout(() => el.toast.classList.remove('is-show'), duration || 2400);
   }
 
   // ------------------------------------------------------------------------
@@ -1577,44 +1575,92 @@
   }
 
   // ------------------------------------------------------------------------
-  // 4번째 뽑기 안내 모달 (부드러운 구독·좋아요 유도)
+  // PWA — '홈 화면에 추가'
+  //   · Android/Chrome: beforeinstallprompt 이벤트를 잡아 두었다가 버튼 클릭 때 설치 프롬프트를 띄운다.
+  //   · iOS Safari: 설치 프롬프트가 없어 "공유 버튼 → 홈 화면에 추가" 한 줄 안내 토스트를 보여 준다.
+  //   · 이미 홈 화면 앱(standalone)으로 열고 있으면 버튼을 숨긴다.
   // ------------------------------------------------------------------------
-  function needsSubscribePrompt() {
-    const free = Math.max(0, Number(CONFIG.FREE_ROLLS_BEFORE_PROMPT) || 0);
-    if (free === 0) return false;
-    if (getRollState().count < free) return false;
+  function isStandaloneMode() {
     try {
-      if (sessionStorage.getItem(SS_KEYS.grace) === todayKey()) return false;
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
     } catch (e) {
       /* 무시 */
     }
-    return true;
+    return window.navigator.standalone === true;
   }
 
-  function grantGrace() {
-    try {
-      sessionStorage.setItem(SS_KEYS.grace, todayKey());
-    } catch (e) {
-      /* 무시 */
+  function isIosDevice() {
+    const ua = navigator.userAgent || '';
+    if (/iPad|iPhone|iPod/.test(ua)) return true;
+    // iPadOS 13+ 는 데스크톱 UA 로 오므로 터치 지원 MacIntel 을 iOS 로 본다
+    return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  }
+
+  function syncInstallButton() {
+    if (!el.installBtn) return;
+    el.installBtn.hidden = isStandaloneMode() || PWA.installed;
+  }
+
+  async function handleInstallClick() {
+    if (PWA.deferredPrompt) {
+      const promptEvent = PWA.deferredPrompt;
+      PWA.deferredPrompt = null;
+      try {
+        promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          PWA.installed = true;
+          syncInstallButton();
+          toast('홈 화면에 추가했어요');
+        } else {
+          toast('언제든 다시 홈 화면에 추가할 수 있어요');
+        }
+      } catch (e) {
+        toast('홈 화면 추가를 진행하지 못했어요');
+      }
+      return;
     }
+    if (isStandaloneMode()) {
+      toast('이미 홈 화면 앱으로 열고 있어요');
+      return;
+    }
+    if (isIosDevice()) {
+      toast('공유 버튼 → 홈 화면에 추가', 5000);
+      return;
+    }
+    toast("브라우저 메뉴에서 '홈 화면에 추가'를 눌러 주세요");
   }
 
-  function openSubscribeDialog(excludeLast) {
-    const free = Math.max(0, Number(CONFIG.FREE_ROLLS_BEFORE_PROMPT) || 0);
-    el.modalTitle.textContent = '오늘 ' + free + '곳을 뽑아 보셨네요!';
-    el.modalDesc.textContent =
-      '채널 구독·팔로우 하시면 계속 신상 맛집 기능 만들어 갈게요. 모은 포인트로 지금 바로 한 번 더 뽑을 수도 있어요.';
-    el.modalNote.hidden = true;
-    el.modalNote.textContent = '';
-    state.pendingExcludeLast = !!excludeLast;
-    renderPoints();
-    if (typeof el.dialog.showModal === 'function') el.dialog.showModal();
-    else el.dialog.setAttribute('open', '');
-  }
+  function initPwa() {
+    syncInstallButton();
 
-  function closeSubscribeDialog() {
-    if (typeof el.dialog.close === 'function') el.dialog.close();
-    else el.dialog.removeAttribute('open');
+    // 서비스워커 등록 — 정적 껍데기 캐시 전용(외부 요청은 통과만)
+    if ('serviceWorker' in navigator && /^https?:$/.test(window.location.protocol)) {
+      const register = () => {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+          /* 등록 실패(파일 서버 등)는 앱 동작에 영향 없음 */
+        });
+      };
+      if (document.readyState === 'complete') register();
+      else window.addEventListener('load', register, { once: true });
+    }
+
+    window.addEventListener('beforeinstallprompt', (ev) => {
+      ev.preventDefault();
+      PWA.deferredPrompt = ev;
+      syncInstallButton();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      PWA.deferredPrompt = null;
+      PWA.installed = true;
+      syncInstallButton();
+      toast('홈 화면에 추가했어요');
+    });
+
+    if (el.installBtn) {
+      el.installBtn.addEventListener('click', handleInstallClick);
+    }
   }
 
   // ------------------------------------------------------------------------
@@ -2052,10 +2098,6 @@
   // ------------------------------------------------------------------------
   function handleRollClick(excludeLast) {
     if (state.rolling) return;
-    if (needsSubscribePrompt()) {
-      openSubscribeDialog(!!excludeLast);
-      return;
-    }
     performRoll(!!excludeLast, false);
   }
 
@@ -2080,7 +2122,7 @@
     performRoll(!!excludeLast, true);
   }
 
-  // swap=true: '닫혀 있어요'로 인한 자동 교체 — 뽑기 횟수 차감·포인트 차감·구독 모달 없이 진행
+  // swap=true: '닫혀 있어요'로 인한 자동 교체 — 뽑기 횟수 차감·포인트 차감 없이 진행
   async function performRoll(excludeLast, paid, swap) {
     if (state.rolling) return;
     const isSwap = !!swap;
@@ -2273,47 +2315,6 @@
         toast('체험 모드로 바꿨어요. 다시 뽑아 보세요!');
       }
     });
-
-    // 모달
-    el.modalPrimary.addEventListener('click', () => {
-      const url = String(CONFIG.SUBSCRIBE_URL || '').trim();
-      if (!url) {
-        el.modalNote.hidden = false;
-        el.modalNote.textContent =
-          '아직 구독 링크가 설정되지 않았어요. config.js의 SUBSCRIBE_URL에 스레드·유튜브 주소를 넣으면 여기로 연결돼요.';
-        return;
-      }
-      grantGrace();
-      closeSubscribeDialog();
-      window.open(url, '_blank', 'noopener');
-      performRoll(state.pendingExcludeLast);
-    });
-
-    el.modalSecondary.addEventListener('click', () => {
-      grantGrace();
-      closeSubscribeDialog();
-      performRoll(state.pendingExcludeLast, false);
-    });
-
-    // 모달: 20P로 1회 더 뽑기
-    el.modalPoints.addEventListener('click', () => {
-      if (state.rolling) return;
-      if (getPointsState().balance < POINT_ROLL_COST) {
-        toast('포인트가 부족해요. 20P가 모이면 1회 더 뽑을 수 있어요');
-        renderPoints();
-        return;
-      }
-      const excludeLast = state.pendingExcludeLast;
-      closeSubscribeDialog();
-      performRoll(excludeLast, true);
-    });
-
-    el.modalClose.addEventListener('click', closeSubscribeDialog);
-
-    // 바깥(백드롭) 클릭 시 닫기
-    el.dialog.addEventListener('click', (ev) => {
-      if (ev.target === el.dialog) closeSubscribeDialog();
-    });
   }
 
   // ------------------------------------------------------------------------
@@ -2355,15 +2356,7 @@
       recentBox: $('recentBox'),
       recentList: $('recentList'),
       recentCount: $('recentCount'),
-      dialog: $('subscribeDialog'),
-      modalTitle: $('modalTitle'),
-      modalDesc: $('modalDesc'),
-      modalNote: $('modalNote'),
-      modalPrimary: $('modalPrimary'),
-      modalPoints: $('modalPoints'),
-      modalPointsNote: $('modalPointsNote'),
-      modalSecondary: $('modalSecondary'),
-      modalClose: $('modalClose'),
+      installBtn: $('installBtn'),
       toast: $('toast')
     };
 
@@ -2376,6 +2369,7 @@
     renderRecent();
     renderClosedToday();
     showState('empty');
+    initPwa();
   }
 
   if (document.readyState === 'loading') {

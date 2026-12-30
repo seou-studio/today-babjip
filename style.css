@@ -1554,6 +1554,50 @@ html[data-theme="dark"] .p-badge {
   color: var(--muted);
 }
 
+/* ---------- 홈 화면에 추가 (PWA) ---------- */
+.install-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.install-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+}
+
+.install-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.install-btn:active {
+  transform: scale(0.97);
+}
+
+.install-btn .ico {
+  width: 18px;
+  height: 18px;
+}
+
+.install-btn[hidden] {
+  display: none !important;
+}
+
 /* ---------- 모달 ---------- */
 .modal {
   max-width: none;
